@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文言文寶可夢聯盟：神奧試煉 (DSE 中文甲部範文 RPG)</title>
+<style>
+  :root {
+    --poke-blue: #0f385c;
+    --poke-cyan: #3fa8d4;
+    --poke-dark: #1b263b;
+    --poke-light: #f0f4f8;
+    --hp-green: #2ecc71;
+    --hp-yellow: #f39c12;
+    --hp-red: #e74c3c;
+    --border-color: #27496d;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft JhengHei", sans-serif; }
+  body { margin: 0; background-color: var(--poke-dark); color: #222; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 10px; }
+  #nds-console { width: 100%; max-width: 820px; background: #c5d3e8; border: 12px solid #5a738e; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); overflow: hidden; display: flex; flex-direction: column; }
+  .screen-header { background: var(--poke-blue); color: #fff; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; font-weight: bold; font-size: 1.1rem; }
+  .screen-header .badge-tag { background: #ffd700; color: #333; padding: 3px 8px; border-radius: 4px; font-size: 0.85rem; }
+  .main-screen { min-height: 480px; padding: 20px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
+  .hud-panel { display: flex; justify-content: space-between; gap: 15px; margin-bottom: 15px; }
+  .hud-box { flex: 1; border: 3px solid var(--border-color); border-radius: 8px; padding: 12px; background: #eaf2f8; position: relative; }
+  .hp-bar-bg { width: 100%; height: 16px; background: #ddd; border-radius: 8px; overflow: hidden; border: 2px solid #666; margin: 8px 0; }
+  .hp-bar-fill { height: 100%; background: var(--hp-green); transition: width 0.3s; }
+  .arena { display: flex; justify-content: space-between; align-items: center; margin: 20px 0; min-height: 140px; }
+  .sprite-box { text-align: center; width: 45%; }
+  .sprite-avatar { font-size: 4rem; filter: drop-shadow(2px 4px 4px rgba(0,0,0,0.3)); }
+  .combat-dialog { background: #fdfefe; border: 3px double var(--poke-blue); border-radius: 8px; padding: 15px; font-size: 1.05rem; min-height: 80px; line-height: 1.5; color: #111; margin-bottom: 12px; }
+  .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btn { background: #f5f7fa; border: 2px solid var(--border-color); border-radius: 6px; padding: 12px; font-size: 1rem; cursor: pointer; text-align: left; transition: all 0.15s; font-weight: 500; }
+  .btn:hover { background: var(--poke-cyan); color: #fff; transform: translateY(-2px); }
+  .btn:active { transform: translateY(0); }
+  .btn-wide { grid-column: span 2; text-align: center; font-weight: bold; background: #e2eafc; }
+  .timer-banner { background: #ffeaa7; color: #d35400; font-weight: bold; text-align: center; padding: 6px; border-radius: 6px; margin-bottom: 10px; font-size: 1.1rem; }
+  
+  /* 音樂播放面板樣式 */
+  .audio-bar { background: #27496d; color: white; display: flex; justify-content: space-between; align-items: center; padding: 8px 15px; font-size: 0.9rem; border-bottom: 2px solid #1b263b; }
+  .audio-btn { background: #ffd700; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-weight: bold; color: #333; }
+  .audio-btn:hover { background: #fff; }
+
+  .save-controls { display: flex; justify-content: flex-end; gap: 10px; background: #dde5ed; padding: 8px 15px; border-top: 2px solid #b0c4de; font-size: 0.85rem; }
+  .save-btn { background: #fff; border: 1px solid #777; border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div id="nds-console">
+  <!-- 音樂控制橫幅 -->
+  <div class="audio-bar">
+    <span>🎵 音樂音效系統：<strong id="bgm-status">已靜音 (請點擊右側開啟)</strong></span>
+    <button class="audio-btn" id="toggle-audio-btn" onclick="SoundSystem.toggleMute()">🔇 啟動聲音</button>
+  </div>
+
+  <div class="screen-header">
+    <span id="player-title">訓練家 小智 ｜ 神奧地區道館巡禮</span>
+    <span class="badge-tag" id="badge-display">徽章: 0/8</span>
+  </div>
+
+  <div class="main-screen" id="app-view"></div>
+
+  <div class="save-controls">
+    <button class="save-btn" onclick="GameApp.saveGame(true)">手動存檔</button>
+    <button class="save-btn" onclick="GameApp.exportSave()">匯出存檔 (JSON)</button>
+    <button class="save-btn" onclick="GameApp.importSave()">匯入存檔</button>
+    <button class="save-btn" onclick="GameApp.resetGame()">重新開始</button>
+  </div>
+</div>
+
+<script>
+/**
+ * 🎵 遊戲音效與背景音樂管理系統 (SoundSystem)
+ * 瀏覽器基於用戶隱私政策，通常禁止網頁自動無聲播放音頻，
+ * 故設計「啟動聲音」按鈕，只要用戶點擊一次，即可解鎖後續所有音頻播放權限。
+ */
+const SoundSystem = {
+  isMuted: true,
+  // 引用免費且高可用性的版權開放/8-bit電玩音頻資源
+  urls: {
+    exploreBgm: "https://actions.google.com/sounds/v1/ambiences/morning_birds.ogg", // 探索背景音（可隨心替換為mp3/ogg）
+    battleBgm: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3", // 戰鬥激昂BGM
+    correct: "https://actions.google.com/sounds/v1/cartoon/cartoon_wink.ogg", // 答對音效
+    wrong: "https://actions.google.com/sounds/v1/impacts/crash_metal.ogg", // 答錯音效
+    catchSuccess: "https://actions.google.com/sounds/v1/foley/crumple_paper.ogg" // 捕獲精靈音效
+  },
+  players: {},
+
+  init() {
+    // 預加載 Audio 元素
+    for (let key in this.urls) {
+      this.players[key] = new Audio(this.urls[key]);
+    }
+    // 設定背景音樂循環播放
+    this.players.exploreBgm.loop = true;
+    this.players.battleBgm.loop = true;
+    // 調整音量
+    this.players.exploreBgm.volume = 0.3;
+    this.players.battleBgm.volume = 0.25;
+  },
+
+  toggleMute() {
+    if (this.isMuted) {
+      this.isMuted = false;
+      document.getElementById("bgm-status").innerText = "🔉 運作中";
+      document.getElementById("toggle-audio-btn").innerText = "🔊 靜音";
+      this.playBgm("exploreBgm");
+    } else {
+      this.isMuted = true;
+      document.getElementById("bgm-status").innerText = "已靜音";
+      document.getElementById("toggle-audio-btn").innerText = "🔇 啟動聲音";
+      this.stopAll();
+    }
+  },
+
+  playBgm(key) {
+    if (this.isMuted) return;
+    this.stopAllBgm();
+    if (this.players[key]) {
+      this.players[key].currentTime = 0;
+      this.players[key].play().catch(e => console.log("音頻播放受限，等待點擊解鎖。"));
+    }
+  },
+
+  playSfx(key) {
+    if (this.isMuted) return;
+    if (this.players[key]) {
+      // 複製一份播放，防止連續觸發時產生卡頓
+      const tempSfx = this.players[key].cloneNode();
+      tempSfx.volume = 0.5;
+      tempSfx.play().catch(e => {});
+    }
+  },
+
+  stopAllBgm() {
+    if (this.players.exploreBgm) this.players.exploreBgm.pause();
+    if (this.players.battleBgm) this.players.battleBgm.pause();
+  },
+
+  stopAll() {
+    this.stopAllBgm();
+  }
+};
+
+// 立即初始化音效系統
+SoundSystem.init();
+
+/**
+ * DSE 中文範文題庫
+ */
+const QUESTION_BANK = {
+  "六國論": [
+    { q: "《六國論》開宗明義提出的核心論點是甚麼？", opts: ["不賂者以賂者喪", "六國破滅，非兵不利，戰不善，弊在賂秦", "此皆自賢以為能", "禮義廉恥，國之四維"], ans: 1 },
+    { q: "蘇洵在文中以「抱薪救火」為喻，其主要目的是甚麼？", opts: ["指出六國以地賂秦是自取滅亡", "說明秦國的野心是賂秦國家所造成的", "指出不賂者是以賂者喪", "說明秦兵之強，非六國可比"], ans: 0 },
+    { q: "根據《六國論》一文，齊國覆滅的策略錯誤在於：", opts: ["親附秦國，不助五國", "君主暴虐，民不聊生", "錯殺良將李牧", "派刺客行刺秦王"], ans: 0 }
+  ],
+  "廉頗藺相如列傳": [
+    { q: "《廉頗藺相如列傳》開首介紹廉頗和藺相如的出身，有甚麼作用？", opts: ["交代兩人相識的經過", "證明趙王有知人之明", "突顯兩人身分地位懸殊，為後來廉頗不滿埋下伏筆", "交代兩人的武藝與智謀"], ans: 2 },
+    { q: "在「澠池之會」中，藺相如要求秦王演奏何種樂器以回敬趙王奏瑟？", opts: ["瑟", "缶", "古箏", "琵琶"], ans: 1 },
+    { q: "藺相如「引車避匿」避開廉頗，其主要動機是：", opts: ["自覺戰功不如廉頗", "畏懼廉頗性格剛烈", "以國家利益為重，避免兩虎相爭讓秦有機可乘", "受趙王密令約束"], ans: 2 }
+  ],
+  "出師表": [
+    { q: "諸葛亮在《出師表》中，建議後主在內政上應遵循的核心原則是甚麼？", opts: ["親賢臣，遠小人", "急功近利，廣募兵源", "加重賦稅，充盈國庫", "分封宗室，平衡派系"], ans: 0 },
+    { q: "「苟全性命於亂世，不求聞達於諸侯」展現了諸葛亮怎樣的志趣？", opts: ["消極避世", "恬淡自適、不慕榮利的本色", "怨恨漢室衰微", "志在必得"], ans: 1 },
+    { q: "諸葛亮在《出師表》中多次提及「先帝」劉備，其用意不包括：", opts: ["加強後主對推薦大臣的信心", "藉父子之情打動後主，督促其親賢遠佞", "暗示後主自己想要謀朝篡位", "表明自己北伐乃繼承先帝遺志"], ans: 2 }
+  ],
+  "詩三首": [
+    { q: "王維《山居秋暝》中「竹喧歸浣女，蓮動下漁舟」運用了甚麼表現手法？", opts: ["倒裝句與以動襯靜", "借古諷今", "托物言志", "直抒胸臆"], ans: 0 },
+    { q: "王維《山居秋暝》中，「隨意春芳歇，王孫自可留」表達了甚麼心境？", opts: ["對春光逝去的惋惜", "對官場生活的眷戀", "對山林幽居生活的熱愛與歸隱決心", "對友人離去的無奈"], ans: 2 }
+  ],
+  "唐詩三首": [
+    { q: "李白《月下獨酌》詩末「永結無情遊，相期邈雲漢」表現了怎樣的人生態度？", opts: ["沉溺寂寞，憂鬱悲觀", "實事求是，面對現實", "拋卻情感，淡然處之", "豁達樂觀，自我寬解"], ans: 3 },
+    { q: "杜甫《登樓》中「可憐後主還祠廟，日暮聊為梁甫吟」運用了甚麼手法？", opts: ["借景抒情", "以古諷今，以諸葛亮自況", "直抒胸臆", "托物言志"], ans: 1 }
+  ],
+  "詞三首": [
+    { q: "蘇軾《念奴嬌·赤壁懷古》中「羽扇綸巾，談笑間，檣櫓灰飛煙滅」描寫的是何人？", opts: ["諸葛亮", "周瑜", "曹操", "孫權"], ans: 1 },
+    { q: "李清照《聲聲慢》中「滿地黃花堆積，憔悴損，如今有誰堪摘」是以黃花比喻：", opts: ["年華老去、孤苦無依的自己", "對故國山河的思念", "丈夫去世後的寂寞", "天氣晚來風急"], ans: 0 },
+    { q: "辛棄疾《青玉案·元夕》中，作者藉著尋找「那人」這件事，突顯他甚麼個性？", opts: ["超然不羣，甘於淡泊的高潔人格", "鍥而不捨的追求名利", "對繁華都市的留戀", "無所作為的消極退隱"], ans: 0 }
+  ],
+  "論仁、論孝、論君子": [
+    { q: "孔子曰：「克己復禮為仁」，其具體實踐條目不包括以下哪項？", opts: ["非禮勿視，非禮勿聽", "非禮勿言，非禮勿動", "朝聞道，夕死可矣", "非禮勿言，非禮勿動"], ans: 2 },
+    { q: "孔子在解釋孝道時提到「至於犬馬，皆能有養；不敬，何以別乎？」強調的是：", opts: ["養父母必須像養犬馬一樣精細", "行孝關鍵在於內心對父母心存敬意", "犬馬也有孝順父母的天性", "供養父母生活所需是最不重要的"], ans: 1 },
+    { q: "孔子用「君子坦蕩蕩，小人長戚戚」來對比兩者的：", opts: ["財富多寡", "心境與胸懷", "社會地位", "智謀高低"], ans: 1 }
+  ],
+  "魚我所欲也": [
+    { q: "孟子在《魚我所欲也》中，以「魚」與「熊掌」比喻甚麼？", opts: ["利益與權力", "生命與道義", "富貴與貧賤", "仁與智"], ans: 1 },
+    { q: "「一簞食，一豆羹... 呼爾而與之，行道之人弗受」，這體現了甚麼？", opts: ["羞惡之心與義不受侮的本心", "求生欲強烈", "飲食挑剔", "化危為安"], ans: 0 }
+  ],
+  "師說": [
+    { q: "韓愈《師說》中指出「師者」的核心職責是甚麼？", opts: ["記誦經書句讀", "傳道、受業、解惑", "品德評判與監督", "考核功名與前途"], ans: 1 },
+    { q: "韓愈抨擊當時士大夫恥於相師的弊病，提出「小學而大遺」，「小學」指的是：", opts: ["年紀小的時候去上學", "學習句讀等細微的小學問", "儒家仁義的大道理", "小學生的課本"], ans: 1 }
+  ],
+  "勸學": [
+    { q: "荀子在《勸學》中提出「青，取之於藍，而青於藍」，意在說明：", opts: ["自然造化神奇", "學習能使人後天積累、提升並超越起點", "弟子必定勝於師長", "世態變遷迅速"], ans: 1 },
+    { q: "荀子以「螾（蚯蚓）用心一」和「蟹用心躁」進行對比，主要說明學習應：", opts: ["持之以恆", "善假於物", "專心致志", "博學審問"], ans: 2 }
+  ],
+  "岳陽樓記": [
+    { q: "范仲淹在《岳陽樓記》中提出古仁人之心的特質是：", opts: ["不以物喜，不以己悲", "先天下之憂而憂，後天下之樂而樂", "居廟堂之高則憂其民，處江湖之遠則憂其君", "以上皆是"], ans: 3 },
+    { q: "文中寫遷客騷人看見「陰風怒號，濁浪排空」而產生的情感是：", opts: ["心曠神怡，寵辱皆忘", "去國懷鄉，憂讒畏譏，感極而悲", "超脫俗世，淡泊名利", "正直公正，捨我其誰"], ans: 1 }
+  ],
+  "始得西山宴遊記": [
+    { q: "柳宗元在何種情況下才真正感受到「始得西山宴遊」之樂？", opts: ["心凝形釋，與萬化冥合，達致忘我超脫的境界", "坐法華西亭，遙望西山", "飲酒微醉，與同遊者笑談永州風光", "遊遍永州眾山之後，覺得西山最奇特"], ans: 0 }
+  ],
+  "逍遙遊": [
+    { q: "莊子《逍遙遊》中，蜩與學鳩笑大鵬飛往南冥，說明了甚麼？", opts: ["大鵬志向短淺", "小知不及大知，小年不及大年", "弱肉強食之道", "自然和諧之理"], ans: 1 }
+  ]
+};
+
+// 探索提示資訊
+const EXPLORE_HINTS = {
+  "六國論": "蘇洵《六國論》運用了立體借古諷今法，表面分析六國賂秦而亡，實質告誡北宋統治者不可屈膝賂契丹與西夏。",
+  "廉頗藺相如列傳": "司馬遷擅長以典型事件塑造人物，澠池之會凸顯藺相如機智勇毅；負荊請罪則彰顯廉頗知錯能改、將相交歡之胸襟。",
+  "出師表": "《出師表》以情動人、以理服人，行文融勸勉、托孤、忠誠於一爐，特別是「親賢遠小」是貫穿蜀漢興衰的關鍵。",
+  "逍遙遊": "莊子善用寓言，大鵬飛徙南冥必須藉助六月巨風，說明即使體型巨大，仍屬「有所待」，尚未達致真正的「無待」絕對自由。",
+  "詩三首": "《山居秋暝》體現王維「詩中有畫」，動靜交織；《登樓》則沉鬱頓挫，將國家危亡與暮年多病緊扣於登樓一瞬。",
+  "詞三首": "蘇軾《念奴嬌》以雄奇赤壁江山起興，襯托周瑜英姿，抒發人生如夢之超脫；李清照《聲聲慢》純以細膩疊字鋪展愁懷；辛棄疾《青玉案》則以「那人」託志，堅守高潔。",
+  "論仁、論孝、論君子": "孔子論仁重在內發克己，論孝重在敬意，論君子則求自省內歛，義以為質。",
+  "魚我所欲也": "孟子以熊掌設喻，闡發「捨生取義」思想，指出每個人皆具備「本心」（羞惡之心），唯後天受利益誘惑而喪失。",
+  "師說": "韓愈抨擊當時士大夫恥於相師的弊病，提出「無貴無賤，無長無少，道之所存，師之所存也」的進步師道觀。",
+  "勸學": "荀子持「人性本惡」觀點，故強調後天「積善成德」與持續學習改造。",
+  "岳陽樓記": "范仲淹以陰晴兩境對比遷客騷人之「以物喜、以己悲」，最後反跌出「先天下之憂而憂」的仁人之心。",
+  "始得西山宴遊記": "柳宗元以特立之西山自比，借遊歷西山之獨特過程象徵自己不隨波逐流的高潔人格。"
+};
+
+/**
+ * 遊戲主控制器
+ */
+const GameApp = {
+  data: {
+    playerName: "小智",
+    stage: 0,
+    badges: 0,
+    pokemonCaught: 0,
+    exploreCount: 10,
+    huntCount: 5,
+    assignedTexts: []
+  },
+
+  stagesMeta: [
+    { type: "gym", title: "第一道館・黑金道館 (深灰徽章)", boss: "館主 瓢太", baseHp: 200, sprite: "🪨" },
+    { type: "gym", title: "第二道館・百代道館 (森林徽章)", boss: "館主 菜種", baseHp: 200, sprite: "🌿" },
+    { type: "gym", title: "第三道館・帷幕道館 (圓石徽章)", boss: "館主 阿李", baseHp: 200, sprite: "🥊" },
+    { type: "gym", title: "第四道館・濕原道館 (濕地徽章)", boss: "館主 吉憲", baseHp: 200, sprite: "💧" },
+    { type: "gym", title: "第五道館・緣之道館 (遺跡徽章)", boss: "館主 梅麗莎", baseHp: 200, sprite: "👻" },
+    { type: "gym", title: "第六道館・水脈道館 (礦山徽章)", boss: "館主 東瓜", baseHp: 200, sprite: "⛏️" },
+    { type: "gym", title: "第七道館・雪峰道館 (冰河徽章)", boss: "館主 小菘", baseHp: 200, sprite: "❄️" },
+    { type: "gym", title: "第八道館・濱海道館 (燈塔徽章)", boss: "館主 電次", baseHp: 200, sprite: "⚡" },
+    { type: "elite", title: "天王戰 第一陣・詩詞天王", boss: "天王 阿柳", baseHp: 500, sprite: "📜", fixedTexts: ["詩三首", "詞三首", "唐詩三首"] },
+    { type: "elite", title: "天王戰 第二陣・諸子百家天王", boss: "天王 菊野", baseHp: 500, sprite: "🏛️", fixedTexts: ["論仁、論孝、論君子", "魚我所欲也"] },
+    { type: "elite", title: "天王戰 第三陣・讀書人天王", boss: "天王 大葉", baseHp: 500, sprite: "📖", fixedTexts: ["師說", "勸學"] },
+    { type: "elite", title: "天王戰 第四陣・遷客騷人天王", boss: "天王 悟松", baseHp: 500, sprite: "🌊", fixedTexts: ["岳陽樓記", "始得西山宴遊記"] },
+    { type: "champion", title: "神奧聯盟頂峰・冠軍之戰", boss: "冠軍 竹蘭", baseHp: 1000, sprite: "👑", fixedTexts: Object.keys(QUESTION_BANK) }
+  ],
+
+  init() {
+    this.loadGame();
+    if (!this.data.assignedTexts || this.data.assignedTexts.length === 0) {
+      this.randomizeGymTexts();
+    }
+    this.renderHub();
+  },
+
+  randomizeGymTexts() {
+    const all = Object.keys(QUESTION_BANK);
+    const shuffled = [...all].sort(() => 0.5 - Math.random());
+    this.data.assignedTexts = shuffled.slice(0, 8);
+    this.saveGame();
+  },
+
+  getCurrentStageInfo() {
+    const meta = this.stagesMeta[this.data.stage];
+    if (!meta) return null;
+    let pool = [];
+    if (meta.fixedTexts) {
+      pool = meta.fixedTexts;
+    } else {
+      pool = [this.data.assignedTexts[this.data.stage] || "師說"];
+    }
+    return { ...meta, activeTexts: pool };
+  },
+
+  renderHub() {
+    // 回到營地，自動切換為探索氛圍 BGM
+    SoundSystem.playBgm("exploreBgm");
+
+    const stg = this.getCurrentStageInfo();
+    if (!stg) {
+      document.getElementById("app-view").innerHTML = `
+        <div class="combat-dialog" style="text-align:center;">
+          🏆 <strong>您已成功征服神奧聯盟！成為最頂尖的文言文大師！</strong>
+        </div>
+        <button class="btn btn-wide" onclick="GameApp.resetGame()">重新開始修行</button>
+      `;
+      return;
+    }
+
+    document.getElementById("badge-display").innerText = `徽章: ${this.data.badges}/8 ｜ 靈獸: ${this.data.pokemonCaught} (傷+${this.data.pokemonCaught})`;
+    
+    let html = `
+      <div>
+        <div class="combat-dialog">
+          <strong>【目前進度】</strong> ${stg.title} ── 鎮守者：${stg.boss}<br>
+          <strong>【考驗範文】</strong> 《${stg.activeTexts.join("》、《")}》<br>
+          <strong>【冒險筆記】</strong> 挑戰前可進行野外捕捉提升攻擊力，或透過地圖探索獲得範文關鍵提示。
+        </div>
+        <div class="arena">
+          <div class="sprite-box">
+            <div class="sprite-avatar">🧢</div>
+            <div><strong>小智 (主角)</strong><br>HP: 50 / 攻擊加成: +${this.data.pokemonCaught}</div>
+          </div>
+          <div style="font-size: 2rem; font-weight: bold; color: #777;">VS</div>
+          <div class="sprite-box">
+            <div class="sprite-avatar">${stg.sprite}</div>
+            <div><strong>${stg.boss}</strong><br>挑戰氣血: ${stg.baseHp}</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="action-grid">
+          <button class="btn" onclick="GameApp.startHunt()" ${this.data.huntCount <= 0 ? 'disabled style="opacity:0.5;"' : ''}>
+            🌿 野外草叢捕捉 (剩餘 ${this.data.huntCount} 次)
+          </button>
+          <button class="btn" onclick="GameApp.startExplore()" ${this.data.exploreCount <= 0 ? 'disabled style="opacity:0.5;"' : ''}>
+            🔍 地圖遺跡探索 (剩餘 ${this.data.exploreCount} 次)
+          </button>
+          <button class="btn btn-wide" onclick="GameApp.startBattle()">
+            ⚔️ 正式向【${stg.boss}】發起挑戰！
+          </button>
+        </div>
+      </div>
+    `;
+    document.getElementById("app-view").innerHTML = html;
+  },
+
+  startExplore() {
+    if (this.data.exploreCount <= 0) return;
+    this.data.exploreCount--;
+    const stg = this.getCurrentStageInfo();
+    const isSuccess = Math.random() < 0.30;
+    const randomText = stg.activeTexts[Math.floor(Math.random() * stg.activeTexts.length)];
+    const hint = EXPLORE_HINTS[randomText] || "溫故而知新，掌握文本核心主旨乃致勝之匙。";
+
+    let message = isSuccess
+      ? `🎉 <strong>【探索成功！獲得範文秘傳提示】</strong><br>關於《${randomText}》：<br>${hint}`
+      : `🍃 <strong>【探索無所獲】</strong> 在神奧荒野尋覓了一番，只吹來一陣微風，並未發現古籍殘頁。`;
+
+    document.getElementById("app-view").innerHTML = `
+      <div class="combat-dialog">${message}</div>
+      <div style="text-align: center; margin: 40px 0;"><span style="font-size: 5rem;">🔍</span></div>
+      <div class="action-grid">
+        <button class="btn btn-wide" onclick="GameApp.renderHub()">返回準備陣地</button>
+      </div>
+    `;
+    this.saveGame();
+  },
+
+  startHunt() {
+    if (this.data.huntCount <= 0) return;
+    this.data.huntCount--;
+    const stg = this.getCurrentStageInfo();
+    const textPool = stg.activeTexts;
+
+    let questions = [];
+    textPool.forEach(t => {
+      if (QUESTION_BANK[t]) questions.push(...QUESTION_BANK[t]);
+    });
+    
+    if (questions.length === 0) {
+      questions = QUESTION_BANK["師說"];
+    }
+    
+    questions = questions.sort(() => 0.5 - Math.random()).slice(0, 5);
+
+    const wildPokemons = [
+      { name: "野生 姆克兒", icon: "🐦" },
+      { name: "野生 大牙狸", icon: "🦫" },
+      { name: "野生 小貓怪", icon: "🦁" },
+      { name: "野生 草苗龜", icon: "🐢" },
+      { name: "野生 小火焰猴", icon: "🐵" },
+      { name: "野生 波加曼", icon: "🐧" }
+    ];
+    const targetPoke = wildPokemons[Math.floor(Math.random() * wildPokemons.length)];
+
+    let currentQ = 0;
+    let captureRate = 0;
+
+    const renderHuntQuestion = () => {
+      if (currentQ >= questions.length || captureRate >= 100) {
+        const success = captureRate >= 100;
+        if (success) {
+          this.data.pokemonCaught++;
+          SoundSystem.playSfx("catchSuccess");
+          this.saveGame();
+        }
+        document.getElementById("app-view").innerHTML = `
+          <div class="combat-dialog">
+            ${success 
+              ? `🌟 <strong>成功捕捉！</strong> ${targetPoke.name} 成為了小智的同伴！挑戰全道館與聯盟時傷害永久 +1！`
+              : `💨 <strong>捕捉失敗！</strong> 捕捉率僅達 ${captureRate}%，${targetPoke.name} 遁入草叢逃走了。`}
+          </div>
+          <div style="text-align: center; font-size: 5rem; margin: 30px 0;">${success ? targetPoke.icon : '💨'}</div>
+          <button class="btn btn-wide" onclick="GameApp.renderHub()">返回營地</button>
+        `;
+        return;
+      }
+
+      const item = questions[currentQ];
+
+      document.getElementById("app-view").innerHTML = `
+        <div>
+          <div class="hud-panel">
+            <div class="hud-box">
+              <strong>遭遇：${targetPoke.name} ${targetPoke.icon}</strong>
+              <div>當前捕捉成功率：<strong style="color:var(--poke-blue); font-size:1.2rem;">${captureRate}%</strong></div>
+              <div class="hp-bar-bg"><div class="hp-bar-fill" style="width: ${captureRate}%; background: #9b59b6;"></div></div>
+            </div>
+          </div>
+          <div class="combat-dialog">
+            <strong>【第 ${currentQ + 1} / 5 題・無時限精準作答】</strong><br>${item.q}
+          </div>
+        </div>
+        <div class="action-grid">
+          ${item.opts.map((opt, idx) => `
+            <button class="btn" onclick="GameApp.handleHuntAnswer(${idx}, ${item.ans})">${String.fromCharCode(65+idx)}. ${opt}</button>
+          `).join("")}
+        </div>
+      `;
+    };
+
+    this.handleHuntAnswer = (selected, correct) => {
+      if (selected === correct) {
+        captureRate += 20;
+        SoundSystem.playSfx("correct");
+      } else {
+        SoundSystem.playSfx("wrong");
+      }
+      currentQ++;
+      renderHuntQuestion();
+    };
+
+    renderHuntQuestion();
+  },
+
+  startBattle() {
+    // 進入激烈戰鬥，切換為戰鬥 BGM
+    SoundSystem.playBgm("battleBgm");
+
+    const stg = this.getCurrentStageInfo();
+    let playerHp = 50;
+    let bossHp = stg.baseHp;
+    const maxBossHp = stg.baseHp;
+    
+    let battleQPool = [];
+    stg.activeTexts.forEach(t => {
+      if (QUESTION_BANK[t]) battleQPool.push(...QUESTION_BANK[t]);
+    });
+    
+    if (battleQPool.length === 0) {
+      battleQPool = QUESTION_BANK["師說"];
+    }
+
+    while (battleQPool.length < 20) {
+      battleQPool = battleQPool.concat(battleQPool);
+    }
+    battleQPool = battleQPool.sort(() => 0.5 - Math.random()).slice(0, 20);
+
+    let currentIdx = 0;
+    let timeLeft = 20;
+    let timerInterval = null;
+
+    const stopTimer = () => {
+      if (timerInterval) clearInterval(timerInterval);
+    };
+
+    const nextQuestion = () => {
+      stopTimer();
+      
+      if (playerHp <= 0) {
+        SoundSystem.playSfx("wrong");
+        document.getElementById("app-view").innerHTML = `
+          <div class="combat-dialog">
+            💀 <strong>小智眼前一片漆黑！</strong><br>血量歸零，被館主或天王擊敗。請重振旗鼓，再次挑戰！
+          </div>
+          <div style="text-align: center; font-size: 5rem; margin: 30px 0;">😵</div>
+          <button class="btn btn-wide" onclick="GameApp.renderHub()">返回道館玄關療傷</button>
+        `;
+        return;
+      }
+      if (bossHp <= 0) {
+        this.data.stage++;
+        if (this.data.badges < 8 && stg.type === "gym") {
+          this.data.badges++;
+        }
+        this.data.exploreCount = 10;
+        this.data.huntCount = 5;
+        this.saveGame();
+
+        SoundSystem.playSfx("catchSuccess");
+
+        const isGameClear = this.data.stage >= this.stagesMeta.length;
+        document.getElementById("app-view").innerHTML = `
+          <div class="combat-dialog">
+            🎊 <strong>勝出！${stg.boss} 倒下了！</strong><br>
+            ${isGameClear 
+              ? "🏆 <strong>恭喜通關！小智榮獲神奧文言大聯盟冠軍尊銜！十二篇範文融會貫通，DSE 奪星指日可待！</strong>" 
+              : `順利突破【${stg.title}】！已獲得晉級資格，野外探索與捕捉次數已重置。`}
+          </div>
+          <div style="text-align: center; font-size: 5rem; margin: 30px 0;">🏆</div>
+          <button class="btn btn-wide" onclick="GameApp.renderHub()">${isGameClear ? "回到主畫面" : "前進下一個試煉場"}</button>
+        `;
+        return;
+      }
+      if (currentIdx >= 20) {
+        document.getElementById("app-view").innerHTML = `
+          <div class="combat-dialog">
+            ⌛ <strong>20 題回合已盡！</strong> 對手仍有餘力 (${bossHp} HP)。挑戰未竟全功，請提升答題速度以增加爆發傷害！
+          </div>
+          <button class="btn btn-wide" onclick="GameApp.renderHub()">重新整備</button>
+        `;
+        return;
+      }
+
+      timeLeft = 20;
+      const q = battleQPool[currentIdx];
+
+      const renderCombatUI = () => {
+        const playerHpPct = Math.max(0, (playerHp / 50) * 100);
+        const bossHpPct = Math.max(0, (bossHp / maxBossHp) * 100);
+
+        document.getElementById("app-view").innerHTML = `
+          <div>
+            <div class="timer-banner">⏱️ 答題剩餘時間：${timeLeft} 秒 (每剩 2 秒增傷 1 點)</div>
+            <div class="hud-panel">
+              <div class="hud-box">
+                <strong>小智</strong> (HP: ${playerHp}/50)
+                <div class="hp-bar-bg"><div class="hp-bar-fill" style="width: ${playerHpPct}%; background: ${playerHp < 20 ? 'var(--hp-red)' : 'var(--hp-green)'};"></div></div>
+              </div>
+              <div class="hud-box">
+                <strong>${stg.boss}</strong> (HP: ${bossHp}/${maxBossHp})
+                <div class="hp-bar-bg"><div class="hp-bar-fill" style="width: ${bossHpPct}%; background: ${bossHpPct < 25 ? 'var(--hp-red)' : '#e67e22'};"></div></div>
+              </div>
+            </div>
+            <div class="combat-dialog">
+              <strong>【第 ${currentIdx + 1} / 20 題】</strong><br>${q.q}
+            </div>
+          </div>
+          <div class="action-grid">
+            ${q.opts.map((opt, idx) => `
+              <button class="btn" onclick="GameApp.resolveTurn(${idx}, ${q.ans}, ${timeLeft})">${String.fromCharCode(65+idx)}. ${opt}</button>
+            `).join("")}
+          </div>
+        `;
+      };
+
+      renderCombatUI();
+
+      timerInterval = setInterval(() => {
+        timeLeft--;
+        if (timeLeft <= 0) {
+          stopTimer();
+          playerHp -= 15;
+          currentIdx++;
+          SoundSystem.playSfx("wrong");
+          alert("⏰ 時間到！未能於 20 秒內作答，小智受到 15 點超時反噬傷害！");
+          nextQuestion();
+        } else {
+          const tBanner = document.querySelector(".timer-banner");
+          if (tBanner) tBanner.innerText = `⏱️ 答題剩餘時間：${timeLeft} 秒 (每剩 2 秒增傷 1 點)`;
+        }
+      }, 1000);
+    };
+
+    this.resolveTurn = (selectedIdx, correctIdx, remainTime) => {
+      stopTimer();
+      if (selectedIdx === correctIdx) {
+        const timeBonus = Math.floor(remainTime / 2);
+        const totalDmg = 10 + timeBonus + this.data.pokemonCaught;
+        bossHp = Math.max(0, bossHp - totalDmg);
+        SoundSystem.playSfx("correct");
+        alert(`🎯 回答正確！\n基礎傷害 10 + 疾速加成 ${timeBonus} + 靈獸共鳴 ${this.data.pokemonCaught} ＝ 給予對方 ${totalDmg} 點致命一擊！`);
+      } else {
+        playerHp -= 15;
+        SoundSystem.playSfx("wrong");
+        alert("❌ 答案有誤！對手發動反擊，小智受到 15 點傷害！");
+      }
+      currentIdx++;
+      nextQuestion();
+    };
+
+    nextQuestion();
+  },
+
+  saveGame(alertUser = false) {
+    localStorage.setItem("DSE_POKEMON_CHINESE_SAVE", JSON.stringify(this.data));
+    if (alertUser) alert("💾 遊戲進度已安全儲存於本機！");
+  },
+
+  loadGame() {
+    const raw = localStorage.getItem("DSE_POKEMON_CHINESE_SAVE");
+    if (raw) {
+      try { this.data = JSON.parse(raw); } catch(e){}
+    }
+  },
+
+  exportSave() {
+    const jsonStr = JSON.stringify(this.data, null, 2);
+    const blob = new Blob([jsonStr], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dse_pokemon_save_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  importSave() {
+    const input = prompt("請貼上匯出的存檔 JSON 代碼：");
+    if (input) {
+      try {
+        this.data = JSON.parse(input);
+        this.saveGame();
+        this.renderHub();
+        alert("存檔載入成功！");
+      } catch(e) {
+        alert("存檔格式不正確，無法載入。");
+      }
+    }
+  },
+
+  resetGame() {
+    if (confirm("確定要刪除所有進度，重返神奧地區重新展開修行嗎？")) {
+      localStorage.removeItem("DSE_POKEMON_CHINESE_SAVE");
+      location.reload();
+    }
+  }
+};
+
+window.onload = () => GameApp.init();
+</script>
+</body>
+</html>
